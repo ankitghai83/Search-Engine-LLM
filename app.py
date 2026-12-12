@@ -1,52 +1,79 @@
-import streamlit as st
+import gradio as gr
 from langchain_groq import ChatGroq
-from langchain_community.utilities import ArxivAPIWrapper,WikipediaAPIWrapper
-from langchain_community.tools import ArxivQueryRun,WikipediaQueryRun,DuckDuckGoSearchRun
-from langchain.agents import initialize_agent,AgentType
-from langchain.callbacks import StreamlitCallbackHandler
-import os
+from langchain_community.utilities import ArxivAPIWrapper, WikipediaAPIWrapper
+from langchain_community.tools import (
+    ArxivQueryRun,
+    WikipediaQueryRun,
+    DuckDuckGoSearchRun,
+)
+from langchain_classic.agents import initialize_agent, AgentType
 from dotenv import load_dotenv
 
-## Arxiv and wikipedia Tools
-arxiv_wrapper=ArxivAPIWrapper(top_k_results=1, doc_content_chars_max=200)
-arxiv=ArxivQueryRun(api_wrapper=arxiv_wrapper)
+load_dotenv()
 
-api_wrapper=WikipediaAPIWrapper(top_k_results=1,doc_content_chars_max=200)
-wiki=WikipediaQueryRun(api_wrapper=api_wrapper)
+## Arxiv and Wikipedia tools
+arxiv_wrapper = ArxivAPIWrapper(top_k_results=1, doc_content_chars_max=200)
+arxiv = ArxivQueryRun(api_wrapper=arxiv_wrapper)
 
-search=DuckDuckGoSearchRun(name="Search")
+wiki_wrapper = WikipediaAPIWrapper(top_k_results=1, doc_content_chars_max=200)
+wiki = WikipediaQueryRun(api_wrapper=wiki_wrapper)
+
+search = DuckDuckGoSearchRun(name="Search")
+
+tools = [search, arxiv, wiki]
 
 
-st.title("🔎 LangChain - Chat with search")
-"""
-In this example, we're using `StreamlitCallbackHandler` to display the thoughts and actions of an agent in an interactive Streamlit app.
-Try more LangChain 🤝 Streamlit Agent examples at [github.com/langchain-ai/streamlit-agent](https://github.com/langchain-ai/streamlit-agent).
-"""
+def chat(message, history, api_key):
+    if not api_key:
+        return "Please enter your Groq API key in the box below the chat."
 
-## Sidebar for settings
-st.sidebar.title("Settings")
-api_key=st.sidebar.text_input("Enter your Groq API Key:",type="password")
+    try:
+        llm = ChatGroq(
+            groq_api_key=api_key,
+            model_name="openai/gpt-oss-120b",
+        )
 
-if "messages" not in st.session_state:
-    st.session_state["messages"]=[
-        {"role":"assisstant","content":"Hi,I'm a chatbot who can search the web. How can I help you?"}
-    ]
+        agent = initialize_agent(
+            tools,
+            llm,
+            agent=AgentType.ZERO_SHOT_REACT_DESCRIPTION,
+            handle_parsing_errors=True,
+            return_intermediate_steps=True,
+        )
 
-for msg in st.session_state.messages:
-    st.chat_message(msg["role"]).write(msg['content'])
+        result = agent.invoke({"input": message})
+        answer = result["output"]
 
-if prompt:=st.chat_input(placeholder="What is machine learning?"):
-    st.session_state.messages.append({"role":"user","content":prompt})
-    st.chat_message("user").write(prompt)
+        # Show which tools the agent used
+        steps = result.get("intermediate_steps", [])
+        used = []
+        for action, _observation in steps:
+            if action.tool not in used:
+                used.append(action.tool)
+        if used:
+            answer += f"\n\n_Tools used: {', '.join(used)}_"
 
-    llm=ChatGroq(groq_api_key=api_key,model_name="Llama3-8b-8192",streaming=True)
-    tools=[search,arxiv,wiki]
+        return answer
 
-    search_agent=initialize_agent(tools,llm,agent=AgentType.ZERO_SHOT_REACT_DESCRIPTION,handling_parsing_errors=True)
+    except Exception as e:
+        return f"Error: {e}"
 
-    with st.chat_message("assistant"):
-        st_cb=StreamlitCallbackHandler(st.container(),expand_new_thoughts=False)
-        response=search_agent.run(st.session_state.messages,callbacks=[st_cb])
-        st.session_state.messages.append({'role':'assistant',"content":response})
-        st.write(response)
 
+demo = gr.ChatInterface(
+    fn=chat,
+    title="🔎 LangChain - Chat with search",
+    description=(
+        "A chatbot that can search the web, Wikipedia and Arxiv. "
+        "Enter your Groq API key below to start."
+    ),
+    additional_inputs=[
+        gr.Textbox(label="Groq API Key", type="password", placeholder="gsk_..."),
+    ],
+    examples=[
+        ["What is machine learning?", ""],
+        ["Find a recent paper on retrieval augmented generation", ""],
+    ],
+)
+
+if __name__ == "__main__":
+    demo.launch()
