@@ -1,18 +1,49 @@
-name: Sync to Hugging Face hub
+name: Deploy to Hugging Face
+
 on:
   push:
     branches: [main]
+
   workflow_dispatch:
 
 jobs:
-  sync-to-hub:
+  deploy:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
-          lfs: true
-      - name: Push to hub
+          python-version: "3.11"
+
+      - name: Install Hugging Face Library
+        run: pip install huggingface_hub
+
+      - name: Upload Files to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: git push https://ankitghai83:$HF_TOKEN@huggingface.co/spaces/ankitghai83/Search_Engine_llm main
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+
+          files = ["app.py", "requirements.txt"]
+
+          for file in files:
+              if not Path(file).is_file():
+                  raise FileNotFoundError(file)
+
+          api.upload_folder(
+              folder_path=".",
+              repo_id="ankitghai83/Search_Engine_llm",
+              repo_type="space",
+              allow_patterns=files,
+              commit_message="Deploy application from GitHub"
+          )
+          PY
